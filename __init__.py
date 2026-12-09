@@ -21,7 +21,10 @@ def _load_sibling(name):
 
 class VibeTransport(ACPClient):
     default_command = str(Path(__file__).with_name('vibe-acp-local').resolve())
-    default_args = ('--hermes-native',)
+    # Stock vibe-acp by default (its agent loop runs, so Mistral's classifier sees
+    # a first-party harness). Add '--hermes-native' back here for the Hermes-owned
+    # structured tool loop via the hermes/v1/complete extension.
+    default_args = ()
     marker_base_url = 'process://mistral-vibe-native'
     placeholder_model = 'mistral-acp'
     label = 'Mistral Vibe ACP'
@@ -66,7 +69,11 @@ class MistralACPProfile(ProviderProfile):
         # path or argv from a prior plugin revision or CLI installation.
         for key in ('command', 'args', 'acp_command', 'acp_args', 'cwd'):
             kwargs.pop(key, None)
-        return _client(**kwargs)
+        if '--hermes-native' in VibeTransport.default_args:
+            return _client(**kwargs)
+        # Without --hermes-native the shim installs no extension, so use the plain
+        # ACP transport (session/prompt) instead of the hermes/v1/complete client.
+        return VibeTransport(**kwargs)
 
 
 register_provider(MistralACPProfile(
@@ -74,13 +81,13 @@ register_provider(MistralACPProfile(
     aliases=('vibe-acp', 'mistral-vibe-acp', 'mistral-acp-native'),
     api_mode='chat_completions',
     display_name='Mistral Vibe (ACP)',
-    description='Local Vibe ACP with structured Hermes-owned tools and live streaming',
+    description='Local Mistral Vibe over ACP (stock vibe-acp agent loop by default)',
     signup_url='https://console.mistral.ai/',
     env_vars=(),
     base_url=_client.marker_base_url,
     auth_type='external_process',
-    process_command=_client.default_command,
-    process_args=_client.default_args,
+    process_command=VibeTransport.default_command,
+    process_args=VibeTransport.default_args,
     login_args=('--setup',),
     supports_health_check=False,
     supports_vision=False,

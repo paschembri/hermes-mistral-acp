@@ -36,9 +36,9 @@ Then `hermes -z 'Reply with OK.' --provider mistral-acp -m mistral-large-4` work
 
 Mistral's 2026-11-23 allowance change moves usage from third-party tools onto the monthly API allowance, while keeping "the use of Mistral harnesses via ACP with third-party tools" accepted. This plugin is that shape: the agent is Mistral's own `vibe-acp`, and the ACP client is Hermes.
 
-The one place this plugin is **not** stock Vibe is `--hermes-native`, which bypasses Vibe's coding prompt and agent loop so Hermes owns the tool loop. Vibe still authenticates, still builds the request with its own backend and request builders, and still sends it — but its agent loop does not run.
+By default the plugin launches stock `vibe-acp` (`default_args` in `__init__.py` ships empty), so Vibe's coding prompt and agent loop run end to end. The one place it can deviate from stock Vibe is `--hermes-native`, which bypasses Vibe's coding prompt and agent loop so Hermes owns the tool loop. Vibe still authenticates, still builds the request with its own backend and request builders, and still sends it — but its agent loop does not run.
 
-If Mistral's classifier requires the Vibe agent loop to have run, that bypass is what would move usage to the API allowance. To fall back to unambiguously stock Vibe, remove `--hermes-native` from the launcher arguments in `__init__.py`. You lose structured tool calls and pay the harness's prompt overhead, but the session is then stock Vibe end to end.
+If Mistral's classifier requires the Vibe agent loop to have run, that bypass is what would move usage to the API allowance. To get the Hermes-owned structured tool loop, add `--hermes-native` back to `default_args` in `__init__.py`; without it the session is stock Vibe end to end, at the cost of structured tool calls and with the harness's prompt overhead.
 
 Verify empirically after a billing-period reset: note the Vibe Code budget percentage and the API usage figure, run several turns, and re-check. If Vibe moved and API did not, the carve-out applies.
 

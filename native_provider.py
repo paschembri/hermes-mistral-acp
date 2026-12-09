@@ -95,7 +95,6 @@ def _pool_home():
 def client_class(base, stream_context, live, warm=None):
     class NativeVibeClient(base):
         marker_base_url = "process://mistral-vibe-native"
-        default_args = ("--hermes-native",)
         placeholder_model = "mistral-acp-native"
 
         def _create_chat_completion(self, *, model=None, messages=None, tools=None,
