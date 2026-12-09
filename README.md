@@ -42,6 +42,30 @@ If Mistral's classifier requires the Vibe agent loop to have run, that bypass is
 
 Verify empirically after a billing-period reset: note the Vibe Code budget percentage and the API usage figure, run several turns, and re-check. If Vibe moved and API did not, the carve-out applies.
 
+### Headless OIDC sign-in (containers): use the Vibe Code budget, not the API allowance
+
+An API key in `~/.vibe/.env` (`MISTRAL_API_KEY`) bills the **API allowance**. The Vibe Code budget is used only with Vibe's OIDC sign-in. In Vibe 3.1.2 OIDC mode is enabled with `VIBE_CLI_OIDC_ENABLED=1`; the ID/refresh tokens are stored in the **OS keyring** (service `ai.mistral.vibe.oidc`), not in a file. In a headless Linux container there is no Secret Service, so give the `keyring` package a file backend and make sure both `vibe --setup` and the Hermes-launched Vibe child see the same real home:
+
+```sh
+# in the container
+VIBE_PY="$(dirname "$(readlink -f "$(command -v vibe-acp)")")/python"
+"$VIBE_PY" -m pip install keyrings.alt
+export PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring   # stores at $HOME/.local/share/python_keyring/keyring_pass.cfg
+export VIBE_CLI_OIDC_ENABLED=1
+# publish the OAuth loopback callback (default http://127.0.0.1:8766/callback):
+#   docker run -p 8766:8766 ...
+vibe --setup        # copy the printed sign-in URL into a browser on your host, sign in
+# the redirect lands on the published port and the tokens are saved to the keyring
+```
+
+The plugin needs no extra config: the shim restores the real home (`HERMES_REAL_HOME`) as `HOME`/`VIBE_HOME` in the child, so the keyring file and `~/.vibe` resolve where `vibe --setup` wrote them, and with `VIBE_CLI_OIDC_ENABLED=1` the child resolves the OIDC credential (the shim still strips an inherited `MISTRAL_API_KEY`, which OIDC mode ignores anyway). Then:
+
+```sh
+hermes -z 'Reply with OK.' --provider mistral-acp -m mistral-medium-3.5
+```
+
+Run Hermes with the same exported env (`VIBE_CLI_OIDC_ENABLED=1`, `PYTHON_KEYRING_BACKEND=...`); they are not credentials, so Hermes passes them to the ACP child. Verify the bucket empirically as above.
+
 ## Development
 
 This provider builds on Hermes's shared `ACPClient`. Run `PYTHONPATH=/path/to/hermes-agent python3 -m unittest discover -p 'test_*.py'` and `hermes plugins validate "$PWD" --install-deps`. Compatibility with Vibe is pinned because the subprocess shim drives its local Rust harness internals.
