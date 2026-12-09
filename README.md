@@ -12,7 +12,18 @@ vibe --setup
 hermes plugins install Thorballer/hermes-mistral-acp --enable
 ```
 
-Select **Mistral Vibe (ACP)** in `/model`, or use `hermes -z 'Reply with OK.' --provider mistral-acp -m deepseek-v4-1-flash-1017`. Model choices are Mistral Large 4, GLM 5.3, GLM 5.3 Flash, and DeepSeek V4.1 Flash, subject to Vibe's session model configuration and your Mistral account. Use the Vibe CLI to configure models not offered by its default installation; the plugin will reject an unavailable model rather than silently switch. Aliases: `large`, `glm`, `glm-flash`, and `deepseek`.
+Select **Mistral Vibe (ACP)** in `/model`, or use `hermes -z 'Reply with OK.' --provider mistral-acp -m deepseek-v4-1-flash-1017`. Model choices are Mistral Large 4, GLM 5.3, GLM 5.3 Flash, and DeepSeek V4.1 Flash, subject to Vibe's session model configuration and your Mistral account. The plugin only accepts a model that the Vibe session actually offers (its fetched catalog plus any `[[models]]` you define); it rejects anything else rather than silently switching. Aliases: `large`, `glm`, `glm-flash`, and `deepseek`.
+
+Vibe's built-in default is only `mistral-medium-3.5`; the rest come from the catalog it fetches with your key and caches at `~/.vibe/model_catalog_cache.json`. If the catalog is not available (offline container, restricted key), define the model yourself in **Vibe's** config, `~/.vibe/config.toml` (not Hermes's `config.yaml`), using the exact alias the plugin requests:
+
+```toml
+[[models]]
+name = "mistral-large-4"        # wire name the Mistral API accepts for your account
+alias = "mistral-large-4"       # the string the plugin asks for (also: zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017)
+provider = "mistral"
+```
+
+Then `hermes -z 'Reply with OK.' --provider mistral-acp -m mistral-large-4` works. If your account is not entitled to that model the API call itself will fail — that is an account limit, not the plugin.
 
 ## Security, privacy and compatibility
 
