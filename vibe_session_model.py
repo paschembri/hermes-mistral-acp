@@ -22,6 +22,15 @@ def main():
     # do not inherit a metered key supplied by the Hermes process.
     os.environ.pop("MISTRAL_API_KEY", None)
     os.environ.pop("DEBUG_MODE", None)
+    # Inside a container Hermes points the child's HOME at the Hermes profile
+    # home, so Vibe would read .env/config from there instead of the real user
+    # home where `vibe --setup` wrote them. Point VIBE_HOME back at the real
+    # home's .vibe (Hermes exports it as HERMES_REAL_HOME).
+    real_home = os.environ.get("HERMES_REAL_HOME") or os.environ.get("HOME")
+    if real_home:
+        vibe_home = Path(real_home) / ".vibe"
+        if vibe_home.is_dir():
+            os.environ["VIBE_HOME"] = str(vibe_home)
     os.environ["VIBE_ENABLE_TELEMETRY"] = "false"
     os.environ["VIBE_ENABLE_CONNECTORS"] = "false"
     os.environ["VIBE_DEFAULT_AGENT"] = "ask"
