@@ -1,13 +1,43 @@
 #!/bin/sh
 set -eu
-tool_root=${UV_TOOL_DIR:-}
-if [ -z "$tool_root" ] && command -v uv >/dev/null 2>&1; then
-    tool_root=$(uv tool dir 2>/dev/null) || tool_root=
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# Resolve the Python that has Vibe installed. Prefer the interpreter sitting
+# next to the vibe-acp/vibe entrypoint on PATH (uv, Homebrew, pipx all place a
+# `python` in that bin dir); fall back to the uv tool directory layout.
+vibe_python=
+for entry in vibe-acp vibe; do
+    p=$(command -v "$entry" 2>/dev/null) || continue
+    [ -n "$p" ] || continue
+    bin=$(dirname "$(readlink -f "$p" 2>/dev/null || printf '%s' "$p")")
+    if [ -x "$bin/python" ]; then
+        vibe_python="$bin/python"
+        break
+    fi
+done
+
+if [ -z "$vibe_python" ]; then
+    tool_root=${UV_TOOL_DIR:-}
+    if [ -z "$tool_root" ] && command -v uv >/dev/null 2>&1; then
+        tool_root=$(uv tool dir 2>/dev/null || true)
+    fi
+    if [ -z "$tool_root" ]; then
+        tool_root=${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools
+    fi
+    if [ -x "$tool_root/mistral-vibe/bin/python" ]; then
+        vibe_python="$tool_root/mistral-vibe/bin/python"
+    fi
 fi
-tool_root=${tool_root:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools}
-vibe_python="$tool_root/mistral-vibe/bin/python"
-if [ ! -x "$vibe_python" ]; then
-    printf '%s\n' 'Install Vibe with: uv tool install mistral-vibe==2.24.5' >&2
+
+if [ -z "$vibe_python" ]; then
+    {
+        printf '%s\n' 'Install Vibe 3.1.2: uv tool install mistral-vibe==3.1.2'
+        printf 'vibe-acp-local: Vibe Python not found. Looked beside vibe-acp/vibe on PATH and in %s\n' \
+            "$tool_root/mistral-vibe/bin/python"
+        printf 'vibe-acp on PATH: %s\n' "$(command -v vibe-acp 2>/dev/null || printf none)"
+        printf 'uv tool dir: %s\n' "$(command -v uv >/dev/null 2>&1 && uv tool dir 2>/dev/null || printf none)"
+    } >&2
     exit 1
 fi
-exec "$vibe_python" -I "$(dirname "$0")/vibe_session_model.py" "$@"
+
+exec "$vibe_python" -I "$here/vibe_session_model.py" "$@"
