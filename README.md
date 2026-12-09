@@ -4,10 +4,10 @@ A community model provider that uses the local Mistral Vibe CLI over Agent Clien
 
 ## Install
 
-Requires Hermes Agent **0.23.4 or newer**, `uv`, and **Mistral Vibe 2.24.5**. The release was tested on macOS. Install and sign in to Vibe first:
+Requires Hermes Agent **0.23.4 or newer** (developed against **1.0.0**), `uv`, and **Mistral Vibe 3.1.2**. The release was tested on macOS. Install and sign in to Vibe first:
 
 ```sh
-uv tool install mistral-vibe==2.24.5
+uv tool install mistral-vibe==3.1.2
 vibe --setup
 hermes plugins install Thorballer/hermes-mistral-acp --enable
 ```
@@ -17,7 +17,7 @@ Select **Mistral Vibe (ACP)** in `/model`, or use `hermes -z 'Reply with OK.' --
 ## Security, privacy and compatibility
 
 - Each request is sent over stdio to an installed Vibe subprocess. Vibe itself reads its own configuration and sign-in, and its backend makes the inference calls to Mistral. This plugin does not open Vibe's credential files or the system keychain directly; nothing is copied into Hermes's credential pool. The process does not inherit a Hermes `MISTRAL_API_KEY`. A separately configured Vibe account or API key is controlled by Vibe.
-- A version-checked Python shim changes behavior only inside the launched Vibe process. It uses Vibe's session override layer for model selection, disables Vibe prompt execution on this transport, and disables Vibe tools, connectors and optional telemetry in the child. Neither installed Vibe code nor its saved config is edited. If the required version is missing, the plugin fails closed.
+- A version-checked Python shim changes behavior only inside the launched Vibe process. It uses Vibe's session-scoped model pick for model selection, disables Vibe prompt execution on this transport, and disables Vibe tools, connectors and optional telemetry in the child. Structured completions run through Vibe 3.1.2's local Rust harness on the session's own sign-in, without touching Vibe's agent loop or session history. Neither installed Vibe code nor its saved config is edited. If the required version is missing, the plugin fails closed.
 - Warm workers are reused only in the local launch profile and separated by model and workspace. Hosted, foreign-profile, and unbound multiplex requests fail closed rather than using the launch user's account. The pool is bounded; idle workers expire after one hour. Each turn gets a fresh ACP session on a warm process, so no conversation state carries between turns and the prompt prefix stays byte-identical for server-side caching. No silent fallback to HTTP or the stock Vibe coding loop. Text and function calls are supported; image inputs are not.
 - **Billing is not guaranteed.** Vibe handles authentication and inference. Hermes token counts do not establish the credit bucket charged; confirm usage with Mistral before relying on a subscription allowance.
 
@@ -33,4 +33,4 @@ Verify empirically after a billing-period reset: note the Vibe Code budget perce
 
 ## Development
 
-This provider builds on Hermes's shared `ACPClient`. Run `PYTHONPATH=/path/to/hermes-agent python3 -m unittest discover -p 'test_*.py'` and `hermes plugins validate "$PWD" --install-deps`. Compatibility with Vibe is pinned because the subprocess shim uses its Python runtime internals.
+This provider builds on Hermes's shared `ACPClient`. Run `PYTHONPATH=/path/to/hermes-agent python3 -m unittest discover -p 'test_*.py'` and `hermes plugins validate "$PWD" --install-deps`. Compatibility with Vibe is pinned because the subprocess shim drives its local Rust harness internals.

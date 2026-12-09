@@ -1,4 +1,4 @@
-"""Version-scoped Vibe launcher: temporary model selection and opt-in Hermes inference."""
+"""Version-scoped Vibe launcher: opt-in Hermes inference on Vibe's ACP session."""
 from importlib.metadata import version
 import os
 from pathlib import Path
@@ -6,28 +6,7 @@ import runpy
 import sys
 
 
-SUPPORTED_VERSION = "2.24.5"
-
-
-def session_model_setter(original, operation, response, invalid_request, layer):
-    async def set_config_option(self, config_id, session_id, value, **kwargs):
-        if config_id != "model":
-            return await original(self, config_id, session_id, value, **kwargs)
-        session = self._get_session(session_id)
-        config = session.app_server.resources.config
-        if not isinstance(value, str) or not any(m.alias == value for m in config.current.models):
-            raise invalid_request(f"Unsupported model {value!r}")
-        if config.current.active_model.alias != value:
-            result = await config.write(
-                [operation(op="set", path="/active_model", value=value, target_layer=layer)],
-                reason="ACP session model selection",
-                reload_runtime=True,
-            )
-            if result.rejected or result.failures or config.current.active_model.alias != value:
-                raise invalid_request(f"Could not select session model {value!r}")
-        return response(config_options=self._config_options(session))
-
-    return set_config_option
+SUPPORTED_VERSION = "3.1.2"
 
 
 def main():
@@ -50,16 +29,12 @@ def main():
     from vibe.acp.entrypoint import main as vibe_main
 
     if not any(flag in sys.argv[1:] for flag in ("--setup", "--help", "-h", "--version", "-v")):
-        from acp.schema import SetSessionConfigOptionResponse
         from vibe.acp.agent import VibeAcpAgent
-        from vibe.acp.exceptions import InvalidRequestError
-        from vibe.app_server.protocol import ConfigWriteOpWire
-        from vibe.core.config.layers.overrides import OverridesLayer
 
-        VibeAcpAgent.set_config_option = session_model_setter(
-            VibeAcpAgent.set_config_option, ConfigWriteOpWire,
-            SetSessionConfigOptionResponse, InvalidRequestError, OverridesLayer.NAME,
-        )
+        # Model selection needs no shim here: Vibe 3.1.2's stock
+        # set_config_option routes a model pick through config/model/write,
+        # which mirrors it into the session's override layer and refuses a
+        # model the session does not offer.
         install = runpy.run_path(str(Path(__file__).with_name("vibe_native_completion.py")))["install"]
         install(VibeAcpAgent)
     vibe_main()

@@ -9,7 +9,7 @@ import live_stream
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from native_provider import client_class, METHOD, repair_launcher, response_from_wire
-from vibe_native_completion import prepare_messages, prepare_tools
+from vibe_native_completion import prepare_messages, prepare_tools, select_tool_defs
 
 MESSAGES = [dict(role="system", content="Hermes system"), dict(role="user", content="Please read it.")]
 TOOL: dict[str, Any] = dict(type="function", function=dict(name="read_file", description="Read a file", parameters={}))
@@ -101,11 +101,16 @@ class NativeProviderTest(unittest.TestCase):
     def test_does_not_flatten_tool_results_or_replace_system_message(self):
         assistant = dict(role="assistant", tool_calls=RESULT["message"]["tool_calls"])
         tool = dict(role="tool", tool_call_id="tool-call", content="test result")
-        out = prepare_messages(MESSAGES + [assistant, tool], NS)
-        self.assertEqual([m.role for m in out], ["system", "user", "assistant", "tool"])
-        self.assertEqual(out[0].content, "Hermes system")
-        self.assertEqual(out[-2].tool_calls, assistant["tool_calls"])
-        self.assertEqual(out[-1].tool_call_id, "tool-call")
+        out = prepare_messages(MESSAGES + [assistant, tool])
+        self.assertEqual([m["role"] for m in out], ["system", "user", "assistant", "tool"])
+        self.assertEqual(out[0]["content"], [{"type": "text", "text": "Hermes system"}])
+        parts = [p for p in out[2]["content"] if p["type"] == "tool_call"]
+        self.assertEqual(parts[0]["id"], "tool-call")
+        self.assertEqual(parts[0]["name"], "read_file")
+        self.assertEqual(parts[0]["arguments"]["value"], {"path": "fixture"})
+        self.assertEqual(out[3]["tool_call_id"], "tool-call")
+        self.assertEqual(out[3]["name"], "read_file")
+        self.assertEqual(out[3]["content"], [{"type": "text", "text": "test result"}])
 
     def test_expired_snapshot_does_not_break_client_creation(self):
         with TemporaryDirectory() as root:
@@ -117,13 +122,22 @@ class NativeProviderTest(unittest.TestCase):
             self.assertEqual(repair_launcher(str(snapshot), '/fresh/vibe-acp-local'), str(snapshot))
 
     def test_file_tool_explains_display_prefix_without_mutating_schema(self):
-        class Tool:
-            model_validate = staticmethod(dict)
-
-        result = prepare_tools([TOOL], Tool)[0]
-        self.assertIn('not part of the file', result['function']['description'])
-        self.assertEqual(result['function']['parameters'], TOOL['function']['parameters'])
+        result = prepare_tools([TOOL])[0]
+        self.assertIn('not part of the file', result['description'])
+        self.assertEqual(result['name'], 'read_file')
+        self.assertEqual(result['parameters'], TOOL['function']['parameters'])
         self.assertEqual(TOOL['function']['description'], 'Read a file')
+
+    def test_tool_choice_filters_the_harness_tool_list(self):
+        other: dict[str, Any] = dict(type="function", function=dict(name="bash", description="Shell", parameters={}))
+        tools = prepare_tools([TOOL, other])
+        self.assertEqual(len(select_tool_defs(tools, "auto")), 2)
+        self.assertEqual(len(select_tool_defs(tools, "required")), 2)
+        self.assertEqual(select_tool_defs(tools, "none"), [])
+        forced = select_tool_defs(tools, {"type": "function", "function": {"name": "bash"}})
+        self.assertEqual([t["name"] for t in forced], ["bash"])
+        with self.assertRaisesRegex(ValueError, "Unsupported tool choice"):
+            select_tool_defs(tools, 42)
 
     def test_file_gutter_moves_to_metadata_without_changing_literal_file_text(self):
         numbered = json.dumps(dict(content='3|1|literal\n4|\n5|alpha', total_lines=10, next_offset=6))
@@ -132,16 +146,16 @@ class NativeProviderTest(unittest.TestCase):
         error_payload = json.dumps({'error': 'not found', 'content': '1|not a file', 'total_lines': 1})
         error = dict(role='tool', tool_call_id='tool-call', content=error_payload)
         other = dict(role='tool', tool_call_id='other', content=numbered)
-        projected = prepare_messages([call, result, error, other], NS)
-        page = json.loads(projected[1].content)
+        projected = prepare_messages([call, result, error, other])
+        page = json.loads(projected[1]["content"][0]["text"])
         self.assertEqual(page, dict(content='1|literal\n\nalpha', total_lines=10, next_offset=6, first_content_line=3))
         self.assertEqual(result['content'], numbered)
-        self.assertEqual(projected[2].content, error_payload)
-        self.assertEqual(projected[3].content, numbered)
+        self.assertEqual(projected[2]["content"][0]["text"], error_payload)
+        self.assertEqual(projected[3]["content"][0]["text"], numbered)
 
     def test_unsupported_multimodal_content_does_not_silently_disappear(self):
         with self.assertRaisesRegex(ValueError, "text messages only"):
-            prepare_messages([dict(role="user", content=[dict(type="image_url")])], NS)
+            prepare_messages([dict(role="user", content=[dict(type="image_url")])])
 
 
 class StableCommandKeyTest(unittest.TestCase):
